@@ -172,3 +172,23 @@ def test_pressures_and_saturation_temps():
         "02f0000000000000000000000000015b01bd015c0788092a"
     )
     assert temps["suction_saturation_temp"] == 27.8 and temps["condensing_temp"] == 120.5
+
+
+def test_legacy_ac_outdoor_temp():
+    payload = b"\x00\x3e\x01" + bytes.fromhex("0220021003FF03FF000001013C")
+    addr, values = _decode(_frame(0x20, 0x0E, p.CMD_REPLY, payload).hex())
+    assert addr == 0x0E
+    assert values["outdoor_temp"] == 34.0
+
+
+def test_device_class_explicit_and_nibble():
+    assert p.device_class(0x0E) == p.CLASS_OUTDOOR
+    assert p.device_class(0x40) == p.CLASS_INDOOR
+    assert p.device_class(0x51) == p.CLASS_OUTDOOR
+
+
+def test_legacy_ac_device_info():
+    _, model = _decode(_frame(0x20, 0x0E, p.CMD_REPLY, b"\x00\x3e\x08" + b"38TDB048301     ").hex())
+    _, serial = _decode(_frame(0x20, 0x0E, p.CMD_REPLY, b"\x00\x3e\x09" + b"1005E32836------").hex())
+    assert model["device_info"]["model"] == "38TDB048301"
+    assert serial["device_info"]["serial"] == "1005E32836"

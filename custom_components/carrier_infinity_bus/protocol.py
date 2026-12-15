@@ -240,6 +240,28 @@ def _idu_config(d: bytes) -> dict[str, Any]:
     return {"airflow": int.from_bytes(d[4:6], "big")} if len(d) >= 6 else {}
 
 
+DEVICE_CLASSES_BY_ADDR = {
+    0x0E: CLASS_OUTDOOR,  # legacy communicating AC (38TDB), uses table 3E
+}
+
+
+def device_class(addr: int) -> int:
+    """Explicit addresses first, then the high-nibble convention (0x4_ indoor, 0x5_ outdoor)."""
+    return DEVICE_CLASSES_BY_ADDR.get(addr, addr >> 4)
+
+
+def _odu_legacy_temps(d: bytes) -> dict[str, Any]:
+    # Table 3E01 on a 38TDB AC: bytes 0-1 = outdoor air temp, signed 1/16 °F
+    # (0x0220 = 34.0 °F, matched the thermostat display).
+    if len(d) < 2:
+        return {}
+    return {"outdoor_temp": _temp(struct.unpack(">h", d[0:2])[0])}
+
+
+def _ascii(d: bytes) -> str:
+    return d.split(b"\0")[0].decode("ascii", "replace").strip(" -")
+
+
 # Replies from the indoor / outdoor unit, keyed by (device class, register).
 REPLY_DECODERS = {
     (CLASS_OUTDOOR, "0104"): _device_info,
@@ -254,6 +276,9 @@ REPLY_DECODERS = {
     (CLASS_OUTDOOR, "060e"): _odu_stage,
     (CLASS_OUTDOOR, "0613"): _odu_0613,
     (CLASS_OUTDOOR, "061f"): _odu_floats,
+    (CLASS_OUTDOOR, "3e01"): _odu_legacy_temps,
+    (CLASS_OUTDOOR, "3e08"): lambda d: {"device_info": {"model": _ascii(d)}},
+    (CLASS_OUTDOOR, "3e09"): lambda d: {"device_info": {"serial": _ascii(d)}},
     (CLASS_INDOOR, "0104"): _device_info,
     (CLASS_INDOOR, "0306"): _idu_status,
     (CLASS_INDOOR, "0310"): lambda d: _counters(d, IDU_COUNTER_KEYS),
@@ -282,10 +307,10 @@ def decode(frame: Frame) -> tuple[int, dict[str, Any]] | None:
     if reg is None:
         return None
     if frame.cmd == CMD_REPLY:
-        fn = REPLY_DECODERS.get((frame.src >> 4, reg))
+        fn = REPLY_DECODERS.get((device_class(frame.src), reg))
         addr = frame.src
-    elif frame.cmd == CMD_WRITE and frame.src >> 4 == CLASS_THERMOSTAT:
-        fn = WRITE_DECODERS.get((frame.dst >> 4, reg))
+    elif frame.cmd == CMD_WRITE and device_class(frame.src) == CLASS_THERMOSTAT:
+        fn = WRITE_DECODERS.get((device_class(frame.dst), reg))
         addr = frame.dst
     else:
         return None
