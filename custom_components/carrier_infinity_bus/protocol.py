@@ -251,11 +251,21 @@ def device_class(addr: int) -> int:
 
 
 def _odu_legacy_temps(d: bytes) -> dict[str, Any]:
-    # Table 3E01 on a 38TDB AC: bytes 0-1 = outdoor air temp, signed 1/16 °F
-    # (0x0220 = 34.0 °F, matched the thermostat display).
+    # Table 3E01 on a 38TDB AC: signed 1/16 °F readings. Bytes 0-1 = outdoor air
+    # (0x0220 = 34.0 °F, matched the thermostat display), bytes 2-3 = outdoor coil.
+    # Same layout Infinitive decodes for 3E01 (acd/infinitive, infinity/api.go).
     if len(d) < 2:
         return {}
-    return {"outdoor_temp": _temp(struct.unpack(">h", d[0:2])[0])}
+    out = {"outdoor_temp": _temp(struct.unpack(">h", d[0:2])[0])}
+    if len(d) >= 4:
+        out["coil_temp"] = _temp(struct.unpack(">h", d[2:4])[0])
+    return out
+
+
+def _odu_legacy_stage(d: bytes) -> dict[str, Any]:
+    # Table 3E02: compressor stage in bits 1+ of byte 0, as Infinitive decodes it.
+    # Bit 0 toggles every poll (handshake with the thermostat's 3E02 write).
+    return {"compressor_stage": d[0] >> 1} if d and d[0] >> 1 <= 10 else {}
 
 
 def _ascii(d: bytes) -> str:
@@ -277,6 +287,7 @@ REPLY_DECODERS = {
     (CLASS_OUTDOOR, "0613"): _odu_0613,
     (CLASS_OUTDOOR, "061f"): _odu_floats,
     (CLASS_OUTDOOR, "3e01"): _odu_legacy_temps,
+    (CLASS_OUTDOOR, "3e02"): _odu_legacy_stage,
     (CLASS_OUTDOOR, "3e08"): lambda d: {"device_info": {"model": _ascii(d)}},
     (CLASS_OUTDOOR, "3e09"): lambda d: {"device_info": {"serial": _ascii(d)}},
     (CLASS_INDOOR, "0104"): _device_info,

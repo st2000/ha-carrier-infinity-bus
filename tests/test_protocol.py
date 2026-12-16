@@ -179,6 +179,14 @@ def test_legacy_ac_outdoor_temp():
     addr, values = _decode(_frame(0x20, 0x0E, p.CMD_REPLY, payload).hex())
     assert addr == 0x0E
     assert values["outdoor_temp"] == 34.0
+    assert values["coil_temp"] == 33.0
+
+
+@pytest.mark.parametrize(("raw", "stage"), [(0x00, 0), (0x01, 0), (0x02, 1), (0x05, 2)])
+def test_legacy_ac_stage(raw, stage):
+    # Captured reply was 0x01 with the AC idle (winter); stage = byte >> 1, as in Infinitive.
+    _, values = _decode(_frame(0x20, 0x0E, p.CMD_REPLY, b"\x00\x3e\x02" + bytes([raw])).hex())
+    assert values["compressor_stage"] == stage
 
 
 def test_device_class_explicit_and_nibble():
